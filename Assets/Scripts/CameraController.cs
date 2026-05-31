@@ -2,9 +2,13 @@ using UnityEngine;
 
 public class CameraController : MonoBehaviour
 {
-    [Header("Asignaciones")]
+    [Header("Asignaciones Básicas")]
     public Transform target; 
     
+    [Header("Conexión con el Inventario")]
+    [Tooltip("El script del jugador que sabe qué arma tenemos")]
+    public EquipManager equipManager; 
+
     [Header("Configuración de Posición")]
     public float defaultDistance = 10.0f; 
     public float heightOffset = 3.0f; 
@@ -29,20 +33,30 @@ public class CameraController : MonoBehaviour
     public KeyCode centerCameraKey = KeyCode.Z;
     public LayerMask enemyLayer; 
     public float lockOnRadius = 15f; 
-    
-    [Tooltip("Desplazamiento lateral (X) y vertical (Y) al apuntar")]
     public Vector2 lockOnOffset = new Vector2(1.5f, -0.5f); 
-    [Tooltip("Qué tan cerca se pone la cámara en modo combate")]
     public float lockOnDistance = 6.0f;
 
     [Header("UI Cinemática")]
     public CinematicBars cinematicBarsUI; 
+
+    [Header("Arco (Primera Persona)")]
+    public KeyCode aimKey = KeyCode.Mouse1; 
+    public Camera camaraTerceraPersona;     
+    public Camera camaraApuntado;           
     
-    // Variables internas de control
+    [Header("Modelos y Visibilidad")]
+    [Tooltip("Arrastra aquí el arco rojo de primera persona (desde la jerarquía)")]
+    public GameObject arcoPrimeraPersona;   
+    public GameObject[] partesCuerpoFijasOcultar; 
+
+    [HideInInspector] public GameObject equippedSword; 
+    [HideInInspector] public GameObject equippedShield; 
+
     private float currentDistance;
     private Vector2 currentOffset;
     [HideInInspector] public Transform lockedEnemy; 
     [HideInInspector] public bool isTargetingMode = false;
+    [HideInInspector] public bool estaApuntando = false; 
 
     void Start()
     {
@@ -51,64 +65,111 @@ public class CameraController : MonoBehaviour
         
         currentDistance = defaultDistance; 
         lockedEnemy = null; 
+
+        if (camaraTerceraPersona == null) camaraTerceraPersona = GetComponent<Camera>();
+        if (camaraApuntado == null && target != null) camaraApuntado = target.GetComponentInChildren<Camera>();
+        
+        // Autoconectar con el EquipManager del jugador
+        if (equipManager == null && target != null) equipManager = target.GetComponent<EquipManager>();
+
+        if (camaraTerceraPersona != null) camaraTerceraPersona.enabled = true;
+        if (camaraApuntado != null) camaraApuntado.enabled = false;
+        if (arcoPrimeraPersona != null) arcoPrimeraPersona.SetActive(false);
     }
 
     void LateUpdate()
     {
         if (target == null) return;
 
-        // --- LÓGICA HÍBRIDA DE Z-TARGETING ---
-        
-        // 1. Cuando PRESIONAS el botón hacia abajo
+        // --- 1. LÓGICA DE INPUTS (CON REVISIÓN DE INVENTARIO) ---
+
+        // Preguntamos si el jugador tiene el arco equipado
+        bool tieneArcoEquipado = equipManager != null && equipManager.currentWeapon == WeaponType.Bow;
+
+        // SOLO permitimos usar el input de apuntar si tiene el arco
+        if (tieneArcoEquipado)
+        {
+            if (Input.GetKeyDown(aimKey)) CambiarEstadoArco(true);
+            else if (Input.GetKeyUp(aimKey)) CambiarEstadoArco(false);
+        }
+        else
+        {
+            // Si el jugador cambió de arma mientras apuntaba, lo sacamos de la 1ra persona a la fuerza
+            if (estaApuntando) CambiarEstadoArco(false);
+        }
+
+        // El Z-Targeting solo funciona si NO estamos apuntando
+        if (!estaApuntando)
+        {
+            HandleZTargetingInput();
+        }
+
+        // --- 2. LÓGICA DE CÁMARAS ---
+        if (estaApuntando)
+        {
+            HandleFirstPersonAiming();
+            return; 
+        }
+
+        HandleThirdPersonCamera();
+    }
+
+    private void HandleZTargetingInput()
+    {
         if (Input.GetKeyDown(centerCameraKey)) 
         {
             if (lockedEnemy != null)
             {
-                // Si ya teníamos un enemigo, lo soltamos (Toggle OFF)
                 lockedEnemy = null;
                 isTargetingMode = false;
                 if (cinematicBarsUI != null) cinematicBarsUI.ToggleBars(false);
             }
             else
             {
-                // Si no teníamos enemigo, buscamos uno
                 Collider[] nearbyEnemies = Physics.OverlapSphere(target.position, lockOnRadius, enemyLayer);
                 
                 if (nearbyEnemies.Length > 0)
                 {
-                    // ¡Encontramos uno! Lo fijamos permanentemente hasta volver a presionar (Toggle ON)
                     lockedEnemy = nearbyEnemies[0].transform;
                     isTargetingMode = true;
                     if (cinematicBarsUI != null) cinematicBarsUI.ToggleBars(true);
                 }
                 else
                 {
-                    // No hay enemigos. Entramos en modo "Mirar" temporal (Hold)
                     isTargetingMode = true;
                     if (cinematicBarsUI != null) cinematicBarsUI.ToggleBars(true);
-                    
-                    // Centramos la cámara a la espalda
                     yaw = target.eulerAngles.y;
                     pitch = 10f;
                 }
             }
         }
 
-        // 2. Cuando SUELTAS el botón
         if (Input.GetKeyUp(centerCameraKey))
         {
-            // Si soltamos el botón y NO hay un enemigo fijado, apagamos el modo temporal
             if (lockedEnemy == null && isTargetingMode)
             {
                 isTargetingMode = false;
                 if (cinematicBarsUI != null) cinematicBarsUI.ToggleBars(false);
             }
-            // Si hay un enemigo fijado, no hacemos nada (se queda fijado)
         }
+    }
 
-        // -------------------------------------
+    private void HandleFirstPersonAiming()
+    {
+        yaw += Input.GetAxis("Mouse X") * rotationSpeed;
+        pitch -= Input.GetAxis("Mouse Y") * rotationSpeed;
+        pitch = Mathf.Clamp(pitch, minPitch, maxPitch);
 
-        // 3. Control de rotación
+        target.rotation = Quaternion.Euler(0, yaw, 0);
+
+        if (camaraApuntado != null)
+        {
+            camaraApuntado.transform.localRotation = Quaternion.Euler(pitch, 0, 0);
+        }
+    }
+
+    private void HandleThirdPersonCamera()
+    {
         if (lockedEnemy != null)
         {
             Vector3 directionToEnemy = lockedEnemy.position - target.position;
@@ -131,7 +192,6 @@ public class CameraController : MonoBehaviour
         currentRotation = Vector3.SmoothDamp(currentRotation, new Vector3(pitch, yaw), ref smoothVelocity, smoothTime);
         transform.eulerAngles = currentRotation;
 
-        // 4. Zoom y Desplazamiento
         float targetCamDistance = isTargetingMode ? lockOnDistance : defaultDistance;
         Vector2 targetCamOffset = lockedEnemy != null ? lockOnOffset : Vector2.zero; 
 
@@ -144,7 +204,6 @@ public class CameraController : MonoBehaviour
 
         Vector3 desiredPosition = targetPosition - transform.forward * currentDistance;
 
-        // 5. Colisiones
         Vector3 direction = desiredPosition - targetPosition;
         if (Physics.SphereCast(targetPosition, cameraRadius, direction.normalized, out RaycastHit hit, currentDistance, collisionLayers))
         {
@@ -156,12 +215,42 @@ public class CameraController : MonoBehaviour
         }
     }
 
-    private void OnDrawGizmosSelected()
+    private void CambiarEstadoArco(bool apuntando)
     {
-        if (target != null)
+        estaApuntando = apuntando;
+
+        if (camaraTerceraPersona != null) camaraTerceraPersona.enabled = !apuntando;
+        if (camaraApuntado != null) camaraApuntado.enabled = apuntando;
+
+        // AQUÍ ES DONDE SE ENCIENDE EL ARCO DE 1RA PERSONA
+        if (arcoPrimeraPersona != null) arcoPrimeraPersona.SetActive(apuntando);
+
+        foreach (GameObject parte in partesCuerpoFijasOcultar)
         {
-            Gizmos.color = new Color(1, 0, 0, 0.3f);
-            Gizmos.DrawWireSphere(target.position, lockOnRadius);
+            ToggleRenderer(parte, !apuntando);
+        }
+
+        ToggleRenderer(equippedSword, !apuntando);
+        ToggleRenderer(equippedShield, !apuntando);
+
+        if (apuntando)
+        {
+            lockedEnemy = null;
+            isTargetingMode = false;
+            if (cinematicBarsUI != null) cinematicBarsUI.ToggleBars(true);
+        }
+        else
+        {
+            if (cinematicBarsUI != null) cinematicBarsUI.ToggleBars(false);
+        }
+    }
+
+    private void ToggleRenderer(GameObject go, bool enabled)
+    {
+        if (go != null)
+        {
+            Renderer renderizador = go.GetComponent<Renderer>();
+            if (renderizador != null) renderizador.enabled = enabled;
         }
     }
 }
