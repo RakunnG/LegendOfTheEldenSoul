@@ -1,0 +1,23 @@
+{
+    "asset": "afc5c46e036592b44bdb0889eabdc938",
+    "fileName": "019e6c37-0a67-7d06-bff7-7a71a76d07ce.glb",
+    "prompt": "A 3D character model of Link from The Legend of Zelda: Twilight Princess, based on the provided reference image. High detail, accurate proportions, and textures matching the dark green tunic and heroic look.",
+    "negativePrompt": "",
+    "model": "model3d-tripo-p1",
+    "modelName": "Tripo P1",
+    "customSeed": -1,
+    "w3CTraceId": "",
+    "feedback": 0,
+    "refinementMode": "Generation",
+    "promptImageReferenceGuid": "f357f96c2406197478e2848e03bf702c",
+    "modelReferenceGuid": "",
+    "multiviewFrontGuid": "",
+    "multiviewBackGuid": "",
+    "multiviewLeftGuid": "",
+    "multiviewRightGuid": "",
+    "multiviewTopGuid": "",
+    "multiviewBottomGuid": "",
+    "multiviewLeftFrontGuid": "",
+    "multiviewRightFrontGuid": "",
+    "faceLimit": -1
+}
